@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d2326">
+<title>Breathing Ball</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%231d2326'/%3E%3Ccircle cx='32' cy='32' r='25' fill='%23b9cf3a'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23ffb45e'/%3E%3C/svg%3E">
+<style>
+  :root { --bg:#1d2326; --panel:#283034; --line:#3b464b; --text:#f2f4ee; --soft:#a9b4b3; --felt:#c3d84a; --amber:#ffb45e; --bad:#ff9a86; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.4 system-ui, Roboto, sans-serif; }
+  main { max-width:460px; min-height:100dvh; margin:0 auto; padding:20px 16px calc(20px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:18px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  h1 { font-size:22px; font-weight:650; margin:0; }
+  #status { margin:2px 0 0; font-size:15px; color:var(--soft); }
+  #status.bad { color:var(--bad); }
+  button { font:inherit; color:inherit; border:1px solid var(--line); background:var(--panel); border-radius:14px; cursor:pointer; }
+  button:focus-visible, input:focus-visible { outline:3px solid var(--text); outline-offset:2px; }
+  button:disabled { cursor:default; }
+  #connect { padding:12px 18px; font-weight:600; flex:none; }
+  #connect.primary { background:var(--felt); border-color:var(--felt); color:#1a2005; }
+  #modes { display:grid; gap:10px; }
+  .mode { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:66px; padding:10px 18px; text-align:left; }
+  .mode b { font-size:19px; font-weight:600; }
+  .mode span { font-size:15px; color:var(--soft); text-align:right; }
+  .mode[aria-pressed=true] { background:var(--felt); border-color:var(--felt); color:#1a2005; }
+  .mode[aria-pressed=true] span { color:#3a4510; }
+  label { display:flex; justify-content:space-between; margin-bottom:8px; }
+  output { font-variant-numeric:tabular-nums; color:var(--soft); }
+  input[type=range] { width:100%; height:36px; margin:0; accent-color:var(--amber); }
+  #power { margin-top:auto; min-height:72px; font-size:21px; font-weight:650; background:var(--amber); border-color:var(--amber); color:#2b1700; }
+  #power.running { background:transparent; color:var(--amber); }
+  .offline #controls { opacity:.45; }
+  #controls { display:flex; flex-direction:column; gap:18px; flex:1; border:0; margin:0; padding:0; min-width:0; transition:opacity .2s; }
+  @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body class="offline">
+<main>
+  <header>
+    <div>
+      <h1>Breathing Ball</h1>
+      <p id="status" role="status">Not connected</p>
+    </div>
+    <button id="connect" class="primary">Connect</button>
+  </header>
+  <fieldset id="controls" disabled>
+    <div id="modes"></div>
+    <div>
+      <label for="strength">Vibration strength <output id="strengthText">35%</output></label>
+      <input id="strength" type="range" min="20" max="100" step="5" value="35">
+    </div>
+    <button id="power">Start</button>
+  </fieldset>
+</main>
+<script>
+const SERVICE = '7d1c0001-5b1e-4a55-9c1f-2f6b8a3e1d10';
+const STATE   = '7d1c0002-5b1e-4a55-9c1f-2f6b8a3e1d10';
+const COMMAND = '7d1c0003-5b1e-4a55-9c1f-2f6b8a3e1d10';
+const SET_ON = 1, SET_MODE = 2, SET_STRENGTH = 3;
+const MODES = [
+  ['Calm', 'Slows you down to 5 in, 5 out'],
+  ['Quick reset', 'In, extra sip, long out'],
+  ['Focus', '4 in, 4 hold, 4 out, 4 hold'],
+  ['Long exhale', '4 in, 6 out'],
+  ['Sleep', '4 in, 7 hold, 8 out'],
+];
+
+const $ = id => document.getElementById(id);
+let device = null, command = null;
+let ball = { on: false, mode: 0, strength: 35 };
+let sliding = false, slideTimer = 0;
+
+MODES.forEach(([name, pattern], i) => {
+  const b = document.createElement('button');
+  b.className = 'mode';
+  b.innerHTML = `<b>${name}</b><span>${pattern}</span>`;
+  b.onclick = () => send(SET_MODE, i);
+  $('modes').append(b);
+});
+
+function say(text, bad = false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('bad', bad);
+}
+
+function show() {
+  const connected = !!command;
+  document.body.classList.toggle('offline', !connected);
+  $('controls').disabled = !connected;
+  $('connect').textContent = connected ? 'Disconnect' : 'Connect';
+  $('connect').classList.toggle('primary', !connected);
+  [...$('modes').children].forEach((b, i) => b.setAttribute('aria-pressed', connected && i === ball.mode));
+  $('power').textContent = ball.on ? 'Stop' : 'Start';
+  $('power').classList.toggle('running', ball.on);
+  if (!sliding) $('strength').value = ball.strength;
+  $('strengthText').textContent = $('strength').value + '%';
+  if (connected) say(ball.on ? `${MODES[ball.mode][0]} is running` : 'Connected, ball is off');
+}
+
+// The ball is always the source of truth, so its own button keeps this page in step.
+function readState(view) {
+  if (view.byteLength < 4 || view.getUint8(0) !== 1) return say('This ball needs a newer version of the page', true);
+  ball = { on: view.getUint8(1) === 1, mode: Math.min(view.getUint8(2), MODES.length - 1), strength: view.getUint8(3) };
+  show();
+}
+
+// Bluetooth allows one write at a time, so commands wait their turn.
+let queue = Promise.resolve();
+function send(what, value) {
+  queue = queue.then(async () => {
+    if (!command) return;
+    try { await command.writeValueWithResponse(new Uint8Array([what, value])); }
+    catch (e) { if (command) say('The ball did not answer. Try again.', true); }
+  });
+  return queue;
+}
+
+function lost() {
+  const wasConnected = !!command;
+  command = null;
+  ball.on = false;
+  show();
+  if (wasConnected) say('Connection lost. Tap Connect to try again.', true);
+}
+
+async function connect() {
+  if (!navigator.bluetooth) return say('Open this page in Chrome on Android', true);
+  $('connect').disabled = true;
+  try {
+    say('Choose "Breathing Ball"…');
+    const picked = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+    if (picked !== device) {
+      device = picked;
+      device.addEventListener('gattserverdisconnected', lost);
+    }
+    say('Connecting…');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    const state = await service.getCharacteristic(STATE);
+    const cmd = await service.getCharacteristic(COMMAND);
+    state.addEventListener('characteristicvaluechanged', e => readState(e.target.value));
+    await state.startNotifications();
+    const first = await state.readValue();
+    command = cmd;
+    readState(first);
+  } catch (e) {
+    command = null;
+    if (device && device.gatt.connected) device.gatt.disconnect();
+    show();
+    if (e.name === 'NotFoundError') say('No ball chosen');
+    else say('Could not connect. Is the ball on and nearby?', true);
+  } finally {
+    $('connect').disabled = false;
+  }
+}
+
+$('connect').onclick = () => {
+  if (!command) return connect();
+  command = null;
+  device.gatt.disconnect();
+  ball.on = false;
+  show();
+  say('Not connected');
+};
+$('power').onclick = () => send(SET_ON, ball.on ? 0 : 1);
+$('strength').oninput = () => {
+  sliding = true;
+  $('strengthText').textContent = $('strength').value + '%';
+  clearTimeout(slideTimer);
+  slideTimer = setTimeout(() => {
+    sliding = false;
+    send(SET_STRENGTH, +$('strength').value);
+  }, 150);
+};
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!navigator.bluetooth) say('Open this page in Chrome on Android', true);
+</script>
+</body>
+</html>
