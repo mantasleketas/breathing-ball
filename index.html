@@ -16,6 +16,13 @@
   h1 { font-size:22px; font-weight:650; margin:0; }
   #status { margin:2px 0 0; font-size:15px; color:var(--soft); }
   #status.bad { color:var(--bad); }
+  #battery { display:flex; align-items:center; gap:8px; margin:6px 0 0; font-size:15px; color:var(--soft); font-variant-numeric:tabular-nums; }
+  #battery[hidden] { display:none; }
+  #cell { position:relative; width:26px; height:13px; border:1.5px solid currentColor; border-radius:4px; padding:1.5px; flex:none; }
+  #cell::after { content:""; position:absolute; right:-4px; top:3px; width:2px; height:4px; border-radius:0 1px 1px 0; background:currentColor; }
+  #level { height:100%; border-radius:1.5px; background:currentColor; }
+  #battery.charging { color:var(--felt); }
+  #battery.low { color:var(--bad); }
   button { font:inherit; color:inherit; border:1px solid var(--line); background:var(--panel); border-radius:14px; cursor:pointer; }
   button:focus-visible, input:focus-visible { outline:3px solid var(--text); outline-offset:2px; }
   button:disabled { cursor:default; }
@@ -43,6 +50,7 @@
     <div>
       <h1>Breathing Ball</h1>
       <p id="status" role="status">Not connected</p>
+      <p id="battery" hidden><span id="cell" aria-hidden="true"><span id="level" style="display:block"></span></span><span id="batteryText"></span></p>
     </div>
     <button id="connect" class="primary">Connect</button>
   </header>
@@ -50,7 +58,7 @@
     <div id="modes"></div>
     <div>
       <label for="strength">Vibration strength <output id="strengthText">35%</output></label>
-      <input id="strength" type="range" min="20" max="100" step="5" value="35">
+      <input id="strength" type="range" min="20" max="100" step="1" value="35">
     </div>
     <button id="power">Start</button>
   </fieldset>
@@ -70,7 +78,7 @@ const MODES = [
 
 const $ = id => document.getElementById(id);
 let device = null, command = null;
-let ball = { on: false, mode: 0, strength: 35 };
+let ball = { on: false, mode: 0, strength: 35, battery: null, power: 0 };
 let sliding = false, slideTimer = 0;
 
 MODES.forEach(([name, pattern], i) => {
@@ -86,8 +94,20 @@ function say(text, bad = false) {
   $('status').classList.toggle('bad', bad);
 }
 
+// Power: 0 = on battery, 1 = charging, 2 = plugged in and not charging.
+function showBattery(connected) {
+  const known = connected && ball.battery !== null;
+  $('battery').hidden = !known;
+  if (!known) return;
+  const low = ball.power === 0 && ball.battery <= 15;
+  $('battery').className = ball.power === 1 ? 'charging' : low ? 'low' : '';
+  $('level').style.width = Math.max(ball.battery, 6) + '%';
+  $('batteryText').textContent = ball.battery + '% · ' + (ball.power === 1 ? 'Charging' : low ? 'Low, please charge' : ball.power === 2 && ball.battery >= 99 ? 'Charged' : 'Not charging');
+}
+
 function show() {
   const connected = !!command;
+  showBattery(connected);
   document.body.classList.toggle('offline', !connected);
   $('controls').disabled = !connected;
   $('connect').textContent = connected ? 'Disconnect' : 'Connect';
@@ -103,7 +123,14 @@ function show() {
 // The ball is always the source of truth, so its own button keeps this page in step.
 function readState(view) {
   if (view.byteLength < 4 || view.getUint8(0) !== 1) return say('This ball needs a newer version of the page', true);
-  ball = { on: view.getUint8(1) === 1, mode: Math.min(view.getUint8(2), MODES.length - 1), strength: view.getUint8(3) };
+  const hasBattery = view.byteLength >= 6;          // older balls don't send it
+  ball = {
+    on: view.getUint8(1) === 1,
+    mode: Math.min(view.getUint8(2), MODES.length - 1),
+    strength: view.getUint8(3),
+    battery: hasBattery ? Math.min(view.getUint8(4), 100) : null,
+    power: hasBattery ? view.getUint8(5) : 0,
+  };
   show();
 }
 
