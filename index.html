@@ -41,6 +41,16 @@
   #power.running { background:transparent; color:var(--amber); }
   .offline #controls { opacity:.45; }
   #controls { display:flex; flex-direction:column; gap:18px; flex:1; border:0; margin:0; padding:0; min-width:0; transition:opacity .2s; }
+  #guide { border-top:1px solid var(--line); padding-top:4px; }
+  #guide summary { padding:12px 0; font-weight:600; cursor:pointer; }
+  #guide summary:focus-visible { outline:3px solid var(--text); outline-offset:2px; border-radius:6px; }
+  #guide h2 { font-size:15px; font-weight:600; color:var(--soft); margin:14px 0 4px; }
+  #guide dl { margin:0; font-size:16px; }
+  #lights { display:grid; grid-template-columns:auto 1fr; gap:8px 20px; }
+  #guide dt { font-weight:600; }
+  #guide dd { margin:0 0 10px; color:var(--soft); }
+  #guide #lights dd { margin:0; }
+  #guide .dot { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:9px; }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
@@ -62,6 +72,16 @@
     </div>
     <button id="power">Start</button>
   </fieldset>
+  <details id="guide">
+    <summary>How to use the button</summary>
+    <dl>
+      <dt>Hold 1 second</dt><dd>Turns the ball on or off</dd>
+      <dt>Press once</dt><dd>Next mode, while the ball is on</dd>
+      <dt>Press, then press and hold</dt><dd>Changes the strength, up to 100% and back down to 20%. Let go when it feels right.</dd>
+    </dl>
+    <h2>What the light means</h2>
+    <dl id="lights"></dl>
+  </details>
 </main>
 <script>
 const SERVICE = '7d1c0001-5b1e-4a55-9c1f-2f6b8a3e1d10';
@@ -87,6 +107,16 @@ MODES.forEach(([name, pattern], i) => {
   b.innerHTML = `<b>${name}</b><span>${pattern}</span>`;
   b.onclick = () => send(SET_MODE, i);
   $('modes').append(b);
+});
+
+// The same colours the ball uses.
+[
+  ['#4d7dff', 'Blue', MODES[0][0]], ['#3fe0e8', 'Cyan', MODES[1][0]], ['#ffffff', 'White', MODES[2][0]],
+  ['#ffe14a', 'Yellow', MODES[3][0]], ['#c061ff', 'Purple', MODES[4][0]],
+  ['#ff4b3e', 'Red', 'Charging'], ['#45d65b', 'Green', 'Charged'], ['#ff4b3e', 'Two red blinks', 'Battery is low'],
+].forEach(([colour, name, meaning]) => {
+  $('lights').insertAdjacentHTML('beforeend',
+    `<dt><span class="dot" style="background:${colour}"></span>${name}</dt><dd>${meaning}</dd>`);
 });
 
 function say(text, bad = false) {
